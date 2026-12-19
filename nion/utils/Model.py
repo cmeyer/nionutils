@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 # standard libraries
-import asyncio
 import operator
 import typing
 
@@ -12,7 +11,6 @@ import typing
 # none
 
 # local libraries
-import weakref
 
 from . import Event
 from . import Observable
@@ -72,70 +70,6 @@ class PropertyModel(ValueModel[T], typing.Generic[T]):
     def _set_value(self, value: typing.Optional[T]) -> None:
         self.__value = value
         self.notify_property_changed("value")
-
-
-class FuncStreamValueModel(PropertyModel[T], typing.Generic[T]):
-    """Converts a stream of functions to a property model, evaluated asynchronously, on a thread."""
-
-    def __init__(self, value_func_stream: Stream.AbstractStream[typing.Callable[[], T]],
-                 event_loop: asyncio.AbstractEventLoop, value: typing.Optional[T] = None,
-                 cmp: typing.Optional[EqualityOperator] = None):
-        super().__init__(value=value, cmp=cmp)
-        self.__value_func_stream = value_func_stream
-        self.__event_loop = event_loop
-        self.__pending_task = Stream.StreamTask(None, event_loop)
-        self.__value_fn_ref: typing.List[typing.Callable[[], typing.Any]] = [lambda: None]
-        self.__event = asyncio.Event()
-        self.__evaluating = [False]
-
-        # Python 3.9: use ReferenceType[FuncStreamValueModel] for model_ref
-        async def update_value(event: asyncio.Event, evaluating: typing.List[bool], model_ref: typing.Any, value_fn_ref: typing.Sequence[typing.Callable[[], typing.Any]]) -> None:
-            while True:
-                await event.wait()
-                evaluating[0] = True
-                event.clear()
-                value = None
-
-                def eval() -> None:
-                    nonlocal value
-                    try:
-                        value = value_fn_ref[0]()
-                    except Exception as e:
-                        pass
-
-                await event_loop.run_in_executor(None, eval)
-                model = model_ref()
-                if model:
-                    model.value = value
-                    model = None  # immediately release value for gc
-                evaluating[0] = event.is_set()
-
-        self.__pending_task.create_task(update_value(self.__event, self.__evaluating, weakref.ref(self), self.__value_fn_ref))
-        self.__stream_listener = value_func_stream.value_stream.listen(weak_partial(FuncStreamValueModel.__handle_value_func, self))
-        value_func = self.__value_func_stream.value
-        if value_func:
-            self.__handle_value_func(value_func)
-
-        def finalize(pending_task: Stream.StreamTask) -> None:
-            pending_task.clear()
-
-        weakref.finalize(self, finalize, self.__pending_task)
-
-    def _run_until_complete(self) -> None:
-        while True:
-            self.__event_loop.stop()
-            self.__event_loop.run_forever()
-            if not self.__evaluating[0]:
-                break
-
-    def _evaluate_immediate(self) -> typing.Optional[T]:
-        value_func = self.__value_func_stream.value
-        assert value_func
-        return value_func()
-
-    def __handle_value_func(self, value_func: typing.Callable[[], typing.Any]) -> None:
-        self.__value_fn_ref[0] = value_func
-        self.__event.set()
 
 
 class StreamValueModel(PropertyModel[T], typing.Generic[T]):
