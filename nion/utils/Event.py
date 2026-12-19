@@ -115,56 +115,60 @@ class Event:
             print(line, file=sys.stderr, end="")
 
     def fire(self, *args: typing.Any, **keywords: typing.Any) -> None:
-        """Calls listeners (in order added) unconditionally."""
-        listener = None
+        """Calls listeners (in order added) unconditionally.
+
+        A listener which raises is reported, and the later listeners are still called.
+        """
         if self.__weak_listeners:
-            try:
-                # copy the weak listeners; be careful to unreference listener just after use.
-                with self.__weak_listeners_mutex:
-                    weak_listeners = list(self.__weak_listeners)
-                for weak_listener in weak_listeners:
-                    listener = weak_listener()
-                    if listener:
-                        listener.call(*args, **keywords)
-                    listener = None
-            except Exception as e:
+            # copy the weak listeners; be careful to unreference listener just after use.
+            with self.__weak_listeners_mutex:
+                weak_listeners = list(self.__weak_listeners)
+            for weak_listener in weak_listeners:
+                listener = weak_listener()
                 if listener:
-                    self.__print_event_exception(listener)
+                    try:
+                        listener.call(*args, **keywords)
+                    except Exception:
+                        self.__print_event_exception(listener)
+                listener = None
 
     def fire_any(self, *args: typing.Any, **keywords: typing.Any) -> bool:
-        """Calls listeners (in order added) until one returns True or else return False."""
-        listener = None
+        """Calls listeners (in order added) until one returns True, or else returns False.
+
+        A listener which raises is reported and counts as returning False.
+        """
         if self.__weak_listeners:
-            try:
-                # copy the weak listeners; be careful to unreference listener just after use.
-                with self.__weak_listeners_mutex:
-                    weak_listeners = list(self.__weak_listeners)
-                for weak_listener in weak_listeners:
-                    listener = weak_listener()
-                    if listener:
+            # copy the weak listeners; be careful to unreference listener just after use.
+            with self.__weak_listeners_mutex:
+                weak_listeners = list(self.__weak_listeners)
+            for weak_listener in weak_listeners:
+                listener = weak_listener()
+                if listener:
+                    try:
                         if listener.call(*args, **keywords):
                             return True
-                    listener = None
-            except Exception as e:
-                if listener:
-                    self.__print_event_exception(listener)
+                    except Exception:
+                        self.__print_event_exception(listener)
+                listener = None
         return False
 
     def fire_all(self, *args: typing.Any, **keywords: typing.Any) -> bool:
-        """Calls listeners (in order added) until one returns False or else return True."""
-        listener = None
+        """Calls listeners (in order added) until one returns False, or else returns True.
+
+        A listener which raises is reported and counts as returning False.
+        """
         if self.__weak_listeners:
-            try:
-                # copy the weak listeners; be careful to unreference listener just after use.
-                with self.__weak_listeners_mutex:
-                    weak_listeners = list(self.__weak_listeners)
-                for weak_listener in weak_listeners:
-                    listener = weak_listener()
-                    if listener:
+            # copy the weak listeners; be careful to unreference listener just after use.
+            with self.__weak_listeners_mutex:
+                weak_listeners = list(self.__weak_listeners)
+            for weak_listener in weak_listeners:
+                listener = weak_listener()
+                if listener:
+                    try:
                         if not listener.call(*args, **keywords):
                             return False
-                    listener = None
-            except Exception as e:
-                if listener:
-                    self.__print_event_exception(listener)
+                    except Exception:
+                        self.__print_event_exception(listener)
+                        return False
+                listener = None
         return True
